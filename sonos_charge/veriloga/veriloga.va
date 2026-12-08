@@ -1,0 +1,71 @@
+// sonos_charge -- trapped-charge dynamics of an XT011 SONOS cell, to give the static PDK device nd5s a VT that
+// moves during write and erase (2026-12-07).
+//
+// Use: put it in front of the gate of an nd5s (PRIMLIB_nd5s, fixed state, e.g. state 0, rettime 1):
+//        cell gate G -- [g  sonos_charge  gi] -- nd5s gate;  d, s, b of both on the cell D, S, B.
+//      The block draws no current. It integrates the VT of the cell from the bias of the cell (same equations
+//      and parameters as sonos_mt, fitted on the X-FAB TR "XT011 SONOS Programming Characteristics") and
+//      shifts the gate seen by nd5s:   V(gi) = V(g) - (VT(t) - VTREF)
+//      VTREF = VT of the nd5s alone, read the X-FAB way (Id = 0.1 uA x W/L, Vds = 0.1 V). Then the constant-
+//      current VT of the pair equals VT(t) exactly, while the Id-VG shape, corners and mismatch are nd5s's.
+//      VTREF depends on the nd5s W/L, state, rettime and corner: -0.8309 V for W/L = 1.2u/300n, state 0,
+//      multilevel 0, rettime 1, section tm, 27 C (SONOS_model/results/nd5s_read, TB_ND5S_READ).
+//
+// Ports: d, g, s, b = cell terminals (sense only), gi = gate of the nd5s, vtq = VT of the cell (V, observation;
+//        not `vt`, which the Virtuoso Verilog-A parser rejects as a net name)
+// Limits: same as sonos_mt (27 C, nominal dynamics). The shape of the programmed Id-VG is that of the reference
+//         state (mobility change of a programmed nd5s is not reproduced).
+`include "constants.vams"
+`include "disciplines.vams"
+
+module sonos_charge(d, g, s, b, gi, vtq);
+  inout d, g, s, b, gi;
+  output vtq;
+  electrical d, g, s, b, gi, vtq;
+  electrical vte;
+
+  parameter real VT0   = -0.95;     // VT of the cell at t = 0 (V)
+  parameter real VTE0  = -0.95;     // initial VT of the drain-overlap monitor (V)
+  parameter real VTREF = -0.8309;   // VT of the bare nd5s (see above)
+
+  // charge dynamics, FORM = 1 parameters of sonos_mt (scripts/fit_models.py, rms 0.026 V on 41 points)
+  parameter real LAW = 10.9275, BW = 194.937, GW = 0.7435, VW0 = -1.3271;
+  parameter real LAE = 7.6179, BE = 208.896, GE = 0.8882, VE0 = -2.5119;
+  parameter real LAB = 3.2355, BB = 24.815, GB = 1.0000, VB0 = 6.9041;
+  parameter real VSM = 0.2 from (0:inf);
+
+  real vtx, vtex, sig, vch, vgc, vgce, vx, vgx, uw, ue, ub, sw, se, sb, r, rate, rate_e;
+  integer k;
+
+  analog begin
+    vtx  = V(vtq);
+    vtex = V(vte);
+
+    // channel potential during programming (as sonos_mt)
+    sig  = 1.0 / (1.0 + limexp(-(V(g) - vtx - V(d)) / VSM));
+    vch  = V(b) + (V(d) - V(b)) * sig;
+    vgc  = V(g) - vch;
+    vgce = V(g) - V(d);
+
+    rate = 0.0; rate_e = 0.0;
+    for (k = 0; k < 2; k = k + 1) begin
+      vx  = (k == 0) ? vtx : vtex;
+      vgx = (k == 0) ? vgc : vgce;
+      uw = GW*vgx - vx - VW0;
+      ue = -GE*vgx + vx - VE0;
+      ub = -GB*vgx - VB0;
+      sw = 0.5*(uw + sqrt(uw*uw + 0.01));
+      se = 0.5*(ue + sqrt(ue*ue + 0.01));
+      sb = 0.5*(ub + sqrt(ub*ub + 0.01));
+      r  = pow(10.0, LAW)*sw*sw*exp(-BW/sw)
+         - pow(10.0, LAE)*se*se*exp(-BE/se)
+         + pow(10.0, LAB)*sb*sb*exp(-BB/sb);
+      if (k == 0) rate = r; else rate_e = r;
+    end
+    V(vtq) <+ idt(rate,   VT0);
+    V(vte) <+ idt(rate_e, VTE0);
+
+    // gate seen by the nd5s
+    V(g, gi) <+ V(vtq) - VTREF;
+  end
+endmodule

@@ -1,0 +1,153 @@
+<?xml version="1.0"?>
+<setupdb version="7">maestro
+	<active>Active Setup
+		<jobcontrolmode>LSCS</jobcontrolmode>
+		<corners>
+			<corner enabled="1">_default</corner>
+			<corner enabled="1">VGW_SWEEP
+				<vars>
+					<var>VGW
+						<value>9 10 11 12 12.5 13 13.5</value>
+					</var>
+				</vars>
+			</corner>
+			<corner enabled="1">TW_SWEEP
+				<vars>
+					<var>TW
+						<value>1m 2m 5m 10m 20m 50m 100m</value>
+					</var>
+				</vars>
+			</corner>
+			<corner enabled="1">VGE_SWEEP
+				<vars>
+					<var>VGE
+						<value>-7 -8 -9 -9.5 -10 -10.5 -11</value>
+					</var>
+				</vars>
+			</corner>
+			<corner enabled="1">TE_SWEEP
+				<vars>
+					<var>TE
+						<value>1m 2m 5m 10m 20m 50m 100m</value>
+					</var>
+				</vars>
+			</corner>
+		</corners>
+		<currentmode>Single Run, Sweeps and Corners</currentmode>
+		<overwritehistory>0</overwritehistory>
+		<tests>
+			<test enabled="1">TB_SONOS_CYCLE
+				<tool>ADE</tool>
+				<tooloptions>
+					<option>cell
+						<value>TB_SONOS_CYCLE</value>
+					</option>
+					<option>lib
+						<value>SandBox</value>
+					</option>
+					<option>sim
+						<value>spectre</value>
+					</option>
+					<option>view
+						<value>schematic</value>
+					</option>
+					<option>path
+						<value>$AXL_SETUPDB_DIR</value>
+					</option>
+					<option>state
+						<value>active</value>
+					</option>
+				</tooloptions>
+			</test>
+		</tests>
+		<vars>
+			<var>VT0
+				<value>-0.95</value>
+			</var>
+			<var>VGW
+				<value>13.5</value>
+			</var>
+			<var>VCHW
+				<value>0</value>
+			</var>
+			<var>TW
+				<value>5m</value>
+			</var>
+			<var>VGE
+				<value>-10.5</value>
+			</var>
+			<var>VCHE
+				<value>0</value>
+			</var>
+			<var>TE
+				<value>100m</value>
+			</var>
+			<var>WL
+				<value>1</value>
+			</var>
+			<var>TRD
+				<value>1m</value>
+			</var>
+		</vars>
+		<incrementalsimulationoptions>
+			<incrementalSimulation>0</incrementalSimulation>
+		</incrementalsimulationoptions>
+		<overwritehistoryname>Interactive.0</overwritehistoryname>
+		<plottingoptions>
+			<plottingoption>plottingmode
+				<value>Replace</value>
+			</plottingoption>
+			<plottingoption>plottype
+				<value>None</value>
+			</plottingoption>
+			<plottingoption>usewaveformtemplate
+				<value>no</value>
+			</plottingoption>
+			<plottingoption>useMaestroPlottingTemplate
+				<value>yes</value>
+			</plottingoption>
+			<plottingoption>waveformtemplate
+				<value>(None)</value>
+			</plottingoption>
+			<plottingoption>allplottingtemplates
+				<value></value>
+			</plottingoption>
+			<plottingoption>defaultplottingtemplate
+				<value></value>
+			</plottingoption>
+			<plottingoption>distributedplot_enabled
+				<value>no</value>
+			</plottingoption>
+		</plottingoptions>
+		<sharedvarinfo></sharedvarinfo>
+		<extensions>
+			<extension>Parasitics
+				<callback>_parSetupDBExtensionCB</callback>
+				<iconvalue></iconvalue>
+				<icontype></icontype>
+			</extension>
+		</extensions>
+		<checksasserts netlist="0">
+			<test netlist="0" netlistscope="all">TB_SONOS_CYCLE</test>
+		</checksasserts>
+		<exploreroptions>
+			<exploreroption>waveformtemplate
+				<value>(None)</value>
+			</exploreroption>
+		</exploreroptions>
+		<incrementalsimsetup>
+			<useincremental>0</useincremental>
+			<reusenetlist>0</reusenetlist>
+			<reusesaverunhist>0</reusesaverunhist>
+			<copyreferenceresults>1</copyreferenceresults>
+		</incrementalsimsetup>
+		<sortVariableValues>0</sortVariableValues>
+		<uselocalrdbdir>true</uselocalrdbdir>
+		<blocalrdbdir>/dev/shm/fgen-009664-a_folj7102911179/SandBox/TB_SONOS_CYCLE/maestro/results/maestro/maestro.rdb</blocalrdbdir>
+	</active>
+	<history>History
+	</history>
+	<resultsname>/dev/shm/fgen-009664-a_folj7102911179/SandBox/TB_SONOS_CYCLE/maestro/results/maestro/maestro.rdb</resultsname>
+	<simresults>/dev/shm/fgen-009664-a_folj7102911179/SandBox/TB_SONOS_CYCLE/maestro/results/maestro/maestro.rdb</simresults>
+	<resultsisuserpath>1</resultsisuserpath>
+</setupdb>

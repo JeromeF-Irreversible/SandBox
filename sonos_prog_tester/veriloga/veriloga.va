@@ -1,0 +1,211 @@
+// sonos_prog_tester -- single-block programming tester for the XT011 SONOS transistor nd5s (2026-12-08).
+// Merges sonos_tester (cycle + X-FAB read) and sonos_charge (trapped-charge dynamics) in one module, so that
+// a test bench holds only this block and the device under test (PRIMLIB_nd5s/nd5s).
+//
+// What it does
+//   1. Sequence (as sonos_tester; all voltages to gnd, 0 V between phases):
+//        [TGAP] op1 [TGAP] read1 [TGAP] op2 [TGAP] read2 [TGAP] op3 [TGAP] read3 [TGAP]
+//      Operation k (skipped if Tk = 0): gate at VGk, drain = source = well at VCHk, for Tk at full level,
+//      edges of TEDGE. Read k (always done): gate to VRLO, drain to VRD, gate ramp VRLO -> VRHI in TRD;
+//      VT = applied gate voltage when the drain current crosses IDEF*WL upwards (X-FAB TR "XT011 SONOS
+//      Programming Characteristics" v1.0.0, p.4). No crossing: vtk = VRHI and a warning in the log.
+//   2. Charge (as sonos_charge, CHG = 1): integrates the VT of the cell, VT(t), from the applied bias
+//      (Fowler-Nordheim write / erase / back-injection rates fitted on the 41 X-FAB points, rms 0.026 V), and
+//      drives the gate of the static nd5s with the applied gate shifted by the stored charge:
+//          V(g) = Vg_applied - (VT(t) - VTREF)
+//      VTREF = VT of the bare nd5s read the X-FAB way. Then the constant-current VT of the nd5s equals VT(t)
+//      while the Id-VG shape, corners and mismatch stay those of nd5s. VTREF depends on the nd5s W/L, state,
+//      rettime and corner: -0.8309 V for W/L = 1.2u/300n, state 0, multilevel 0, rettime 1, tm, 27 C.
+//      CHG = 0: no charge model, V(g) = Vg_applied (a plain tester, for a device with its own dynamics,
+//      e.g. sonos_mt); vtq then stays at VT0.
+//
+// Terminals: g, d, s, b = gate, drain, source, well of the device under test; gnd = reference (ground)
+// Outputs  : vt1, vt2, vt3 = VT read after operation 1, 2, 3 (V; 0 V until that read is done, then held)
+//            ph  = phase: 0 idle, +k during operation k, -k during read k
+//            vtq = VT(t) of the cell (V) (not `vt`: the Virtuoso Verilog-A parser rejects it as a net name)
+//            vg  = applied gate voltage, before the charge shift (V; observation only)
+// Internal : vte = VT of the drain-overlap region (disturb monitor), save it as <inst>.vte
+// Total time <= TGAP + T1 + T2 + T3 + 3*(TRD + 6*TEDGE + 2*TGAP)
+// Limits: 27 C, nominal dynamics; the programmed Id-VG keeps the shape of the reference state.
+`include "constants.vams"
+`include "disciplines.vams"
+
+module sonos_prog_tester(g, d, s, b, vt1, vt2, vt3, ph, vtq, vg, gnd);
+  inout g, d, s, b, gnd;
+  output vt1, vt2, vt3, ph, vtq, vg;
+  electrical g, d, s, b, vt1, vt2, vt3, ph, vtq, vg, gnd;
+  electrical vte;
+
+  // ---- operations: gate voltage, channel (drain = source = well) voltage, time at full level
+  parameter real VG1  = -10.5;
+  parameter real VCH1 = 0.0;
+  parameter real T1   = 100e-3 from [0:inf);
+  parameter real VG2  = 13.5;
+  parameter real VCH2 = 0.0;
+  parameter real T2   = 5e-3   from [0:inf);
+  parameter real VG3  = 0.0;
+  parameter real VCH3 = 0.0;
+  parameter real T3   = 0.0    from [0:inf);
+  // ---- read
+  parameter real WL    = 4.0     from (0:inf);   // W/L of the cell: Idfix = IDEF*WL (nd5s 1.2u/300n: 4)
+  parameter real IDEF  = 0.1e-6  from (0:inf);   // VT definition current per square (A)
+  parameter real VRD   = 0.1     from (0:inf);   // drain voltage during the read (V)
+  parameter real VRLO  = -2.5;                   // gate ramp start (V), below the lowest VT
+  parameter real VRHI  = 6.0;                    // gate ramp end (V), above the highest VT
+  parameter real TRD   = 1e-3    from (0:inf);   // gate ramp duration (s)
+  // ---- timing
+  parameter real TEDGE = 10e-6   from (0:inf);   // every rise / fall (s)
+  parameter real TGAP  = 50e-6   from [0:inf);   // idle time between phases (s)
+  // ---- charge model
+  parameter integer CHG = 1 from [0:1];          // 1: charge model drives the gate shift; 0: plain tester
+  parameter real VT0   = -0.95;                  // VT of the cell at t = 0 (V)
+  parameter real VTE0  = -0.95;                  // initial VT of the drain-overlap monitor (V)
+  parameter real VTREF = -0.8309;                // VT of the bare nd5s (see above)
+  // FORM = 1 parameters of sonos_mt (scripts/fit_models.py)
+  parameter real LAW = 10.9275, BW = 194.937, GW = 0.7435, VW0 = -1.3271;
+  parameter real LAE = 7.6179,  BE = 208.896, GE = 0.8882, VE0 = -2.5119;
+  parameter real LAB = 3.2355,  BB = 24.815,  GB = 1.0000, VB0 = 6.9041;
+  parameter real VSM = 0.2 from (0:inf);
+
+  // tester state
+  real vgop[0:2], vchop[0:2], top[0:2], tos[0:2], trs[0:2];
+  real bp[0:29];
+  real vtm[0:2];
+  integer done[0:2];
+  integer nb, ib, k, kr, phs;
+  real t, tnext, vga, vc, vd, f, a, ifix, id;
+  // charge state
+  real vtx, vtex, sig, vch, vgc, vgce, vx, vgx, uw, ue, ub, sw, se, sb, r, rate, rate_e;
+  integer j;
+
+  analog function real trap;   // 0 -> 1 on [ta, tb], 1 on [tb, tc], 1 -> 0 on [tc, td]
+    input x, ta, tb, tc, td;
+    real x, ta, tb, tc, td;
+    begin
+      if (x <= ta || x >= td) trap = 0.0;
+      else if (x < tb)        trap = (x - ta) / (tb - ta);
+      else if (x <= tc)       trap = 1.0;
+      else                    trap = (td - x) / (td - tc);
+    end
+  endfunction
+
+  analog begin
+    // ======================================================== schedule of the cycle
+    @(initial_step) begin
+      vgop[0] = VG1;  vchop[0] = VCH1;  top[0] = T1;
+      vgop[1] = VG2;  vchop[1] = VCH2;  top[1] = T2;
+      vgop[2] = VG3;  vchop[2] = VCH3;  top[2] = T3;
+      t  = TGAP;
+      nb = 0;
+      for (k = 0; k < 3; k = k + 1) begin
+        if (top[k] > 0.0) begin
+          tos[k] = t + TEDGE;
+          bp[nb] = t;  bp[nb+1] = t + TEDGE;  bp[nb+2] = t + TEDGE + top[k];  bp[nb+3] = t + 2.0*TEDGE + top[k];
+          nb = nb + 4;
+          t  = t + 2.0*TEDGE + top[k] + TGAP;
+        end else
+          tos[k] = -1.0;
+        trs[k] = t + 2.0*TEDGE;
+        bp[nb] = t;  bp[nb+1] = t + TEDGE;  bp[nb+2] = t + 2.0*TEDGE;
+        bp[nb+3] = t + 2.0*TEDGE + TRD;  bp[nb+4] = t + 3.0*TEDGE + TRD;  bp[nb+5] = t + 4.0*TEDGE + TRD;
+        nb = nb + 6;
+        t  = t + 4.0*TEDGE + TRD + TGAP;
+        vtm[k]  = 0.0;
+        done[k] = 0;
+      end
+      ib    = 0;
+      tnext = bp[0];
+    end
+
+    // ======================================================== applied waveforms
+    t   = $abstime;
+    vga = 0.0;  vc = 0.0;  vd = 0.0;
+    kr  = -1;   phs = 0;
+    for (k = 0; k < 3; k = k + 1) begin
+      if (tos[k] >= 0.0) begin
+        f   = trap(t, tos[k] - TEDGE, tos[k], tos[k] + top[k], tos[k] + top[k] + TEDGE);
+        vga = vga + vgop[k] * f;
+        vc  = vc + vchop[k] * f;
+        if (f > 0.0) phs = k + 1;
+      end
+      a = trs[k];
+      if (t > a - 2.0*TEDGE && t < a + TRD + 2.0*TEDGE) begin
+        phs = -(k + 1);
+        if (t < a - TEDGE)              vga = VRLO * (t - (a - 2.0*TEDGE)) / TEDGE;
+        else if (t < a)                 vga = VRLO;
+        else if (t <= a + TRD)          vga = VRLO + (VRHI - VRLO) * (t - a) / TRD;
+        else if (t < a + TRD + TEDGE)   vga = VRHI;
+        else                            vga = VRHI * (1.0 - (t - (a + TRD + TEDGE)) / TEDGE);
+        vd = VRD * trap(t, a - TEDGE, a, a + TRD, a + TRD + TEDGE);
+        if (t >= a && t <= a + TRD) kr = k;
+      end
+    end
+
+    @(timer(tnext)) begin
+      ib = ib + 1;
+      tnext = (ib < nb) ? bp[ib] : 1.0e3;
+      for (k = 0; k < 3; k = k + 1)
+        if (done[k] == 0 && $abstime >= trs[k] + TRD) begin
+          vtm[k]  = VRHI;
+          done[k] = 1;
+          $strobe("sonos_prog_tester %m: read %0d at %g s: WARNING no crossing up to VRHI = %g V, VT > VRHI",
+                  k + 1, $abstime, VRHI);
+        end
+    end
+
+    // ======================================================== trapped charge (from the applied bias)
+    vtx  = V(vtq, gnd);
+    vtex = V(vte, gnd);
+    sig  = 1.0 / (1.0 + limexp(-(vga - vtx - V(d, gnd)) / VSM));
+    vch  = V(b, gnd) + V(d, b) * sig;
+    vgc  = vga - vch;
+    vgce = vga - V(d, gnd);
+    rate = 0.0; rate_e = 0.0;
+    for (j = 0; j < 2; j = j + 1) begin
+      vx  = (j == 0) ? vtx : vtex;
+      vgx = (j == 0) ? vgc : vgce;
+      uw = GW*vgx - vx - VW0;
+      ue = -GE*vgx + vx - VE0;
+      ub = -GB*vgx - VB0;
+      sw = 0.5*(uw + sqrt(uw*uw + 0.01));
+      se = 0.5*(ue + sqrt(ue*ue + 0.01));
+      sb = 0.5*(ub + sqrt(ub*ub + 0.01));
+      r  = pow(10.0, LAW)*sw*sw*exp(-BW/sw)
+         - pow(10.0, LAE)*se*se*exp(-BE/se)
+         + pow(10.0, LAB)*sb*sb*exp(-BB/sb);
+      if (j == 0) rate = r; else rate_e = r;
+    end
+    V(vtq, gnd) <+ idt((CHG == 1) ? rate : 0.0,   VT0);
+    V(vte, gnd) <+ idt((CHG == 1) ? rate_e : 0.0, VTE0);
+
+    // ======================================================== drive the device under test
+    if (CHG == 1)
+      V(g, gnd) <+ vga - (V(vtq, gnd) - VTREF);
+    else
+      V(g, gnd) <+ vga;
+    V(d, gnd) <+ vc + vd;
+    V(s, gnd) <+ vc;
+    V(b, gnd) <+ vc;
+    V(vg, gnd) <+ vga;
+
+    // ======================================================== read: Id crossing IDEF*WL (log scale)
+    ifix = IDEF * WL;
+    id   = -I(d, gnd);
+    @(cross(ln(max(id, 1.0e-30) / ifix), +1, TRD * 1.0e-7, 1.0e-6)) begin
+      if (kr >= 0) begin
+        if (done[kr] == 0) begin
+          vtm[kr]  = vga;
+          done[kr] = 1;
+          $strobe("sonos_prog_tester %m: read %0d at %g s: VT = %.4f V (Id = %g A, Vds = %g V)",
+                  kr + 1, $abstime, vga, ifix, VRD);
+        end
+      end
+    end
+    if (kr >= 0) $bound_step(TRD / 500.0);
+
+    V(vt1, gnd) <+ transition(vtm[0], 0, 1.0e-9);
+    V(vt2, gnd) <+ transition(vtm[1], 0, 1.0e-9);
+    V(vt3, gnd) <+ transition(vtm[2], 0, 1.0e-9);
+    V(ph, gnd)  <+ transition(phs * 1.0, 0, 1.0e-9);
+  end
+endmodule

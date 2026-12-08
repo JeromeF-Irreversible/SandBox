@@ -1,0 +1,28 @@
+Starting Single Run, Sweeps and Corners...
+
+Current time: Fri Dec  4 15:01:55 2026 
+Best design point: 1
+Design specs: 
+	TB_SONOS_CYCLE	corner	Nominal - 
+	VTread_init		-950m
+	VTread_write		3.61
+	VTread_erase		-952.8m
+	dVT_write		4.56
+	dVT_erase		-4.562
+	VT_window		4.562
+Design parameters: 
+	VT0		-950m
+	VGW		13.5
+	VCHW		0
+	TW		5m
+	VGE		-10.5
+	VCHE		0
+	TE		100m
+	WL		1
+	TRD		1m
+
+Interactive.0
+Number of points completed: 1
+Number of simulation errors: 0
+Interactive.0 completed. 
+Current time: Fri Dec  4 15:02:45 2026 

@@ -1,0 +1,109 @@
+// sonos_mt -- XT011 SONOS transistor, behavioural model, protocol v2 (2026-12-02)
+//
+// Terminals : d (bit line side), g (control gate CG), s (towards the select transistor), b (well)
+// State     : internal node vt  = threshold voltage as X-FAB measures it
+//                                 (VG at Id = IDEF x W/L with Vds = VDEF, source = well = 0 V;
+//                                  X-FAB TR "XT011 SONOS Programming Characteristics" v1.0.0, p.4)
+// Monitor   : internal node vte = VT the drain-overlap region would reach under the gate-to-BL voltage.
+//             Stress indicator for unselected rows on inhibited bit lines; it is NOT used in the read current.
+//
+// Charge dynamics (FORM = 1, default): Fowler-Nordheim shaped terms, fit on the X-FAB report data
+//   dVT/dt = Rw - Re + Rb,   R = 10^LA * s^2 * exp(-B/s),   s = smooth max(u, 0)
+//   u_w = GW*Vgc - VT - VW0 (electrons, write)   u_e = -GE*Vgc + VT - VE0 (holes, erase)
+//   u_b = -GB*Vgc - VB0 (electrons from the gate, erase saturation)
+// FORM = 0 keeps the exponential law of protocol v1 (with its 5 V activation cut), for comparison.
+// Valid at 27 C only: the dynamics have no temperature dependence yet.
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module sonos_mt(d, g, s, b);
+  inout d, g, s, b;
+  electrical d, g, s, b;
+  electrical vt, vte;
+
+  // ---- Read: EKV interpolation, weak to strong inversion ----
+  parameter real WL   = 1.0    from (0:inf);   // W/L of the SONOS channel
+  parameter real IS1  = 0.6e-6 from (0:inf);   // specific current per square (A); IS = IS1*WL. Fit in step 3
+  parameter real N    = 1.6    from [1:4];     // subthreshold slope factor. Fit in step 3
+  parameter real IDEF = 0.1e-6 from (0:inf);   // VT definition current per square (A)
+  parameter real VDEF = 0.1    from (0:inf);   // VT definition drain voltage (V)
+  parameter real VT0  = -0.95;                 // initial VT (V)
+  parameter real VTE0 = -0.95;                 // initial VT of the drain-overlap monitor (V)
+
+  // ---- Charge dynamics ----
+  parameter integer FORM = 1 from [0:1];
+  // FORM = 1 (FN-shaped), fit on the 41 digitized X-FAB points (scripts/fit_models.py), rms 0.026 V
+  // LA* = log10 of the prefactor (V^-1 s^-1), B* in V, G* dimensionless, V*0 in V
+  parameter real LAW = 10.9275, BW = 194.937, GW = 0.7435, VW0 = -1.3271;
+  parameter real LAE = 7.6179, BE = 208.896, GE = 0.8882, VE0 = -2.5119;
+  parameter real LAB = 3.2355, BB = 24.815, GB = 1.0000, VB0 = 6.9041;
+  // FORM = 0 (protocol v1 exponential law)
+  parameter real XBW = 3.5,  XGW = 0.75, XVW0 = 5.2;
+  parameter real XBE = 1.65, XGE = 0.86, XVE0 = 6.34;
+  parameter real XBB = 1.91, XGB = 1.0,  XVB0 = 9.04;
+  parameter real VON = 5.0;                     // FORM = 0 only: activation cut (V)
+
+  parameter real VSM = 0.2 from (0:inf);       // smoothing of the channel-potential switch (V)
+
+  real ut, q, i_f, i_r, vpd, dvdef, vtekv, vp, ifw, irv;
+  real vtx, vtex, sig, vch, vgc, vgce, vx, vgx, uw, ue, ub, sw, se, sb, fon, r, rate, rate_e;
+  integer k;
+
+  analog begin
+    ut   = $vt;
+    vtx  = V(vt);
+    vtex = V(vte);
+
+    // VT definition offset: the EKV threshold that gives Id = IDEF*WL at VG = VT, Vds = VDEF
+    q   = IDEF / IS1;
+    i_r = 0.0;
+    for (k = 0; k < 4; k = k + 1) begin
+      i_f = q + i_r;
+      vpd = 2.0*ut*ln(exp(sqrt(i_f)) - 1.0);
+      i_r = pow(ln(1.0 + exp((vpd - VDEF)/(2.0*ut))), 2);
+    end
+    dvdef = N * vpd;
+    vtekv = vtx - dvdef;
+
+    // Read current
+    vp  = (V(g) - V(b) - vtekv) / N;
+    ifw = pow(ln(1.0 + limexp((vp - (V(s) - V(b)))/(2.0*ut))), 2);
+    irv = pow(ln(1.0 + limexp((vp - (V(d) - V(b)))/(2.0*ut))), 2);
+    I(d, s) <+ IS1 * WL * (ifw - irv);
+
+    // Channel potential during programming: at the BL potential once the gate inverts the channel
+    // (select transistor off), otherwise at the well potential
+    sig  = 1.0 / (1.0 + limexp(-(V(g) - vtx - V(d)) / VSM));
+    vch  = V(b) + (V(d) - V(b)) * sig;
+    vgc  = V(g) - vch;
+    vgce = V(g) - V(d);
+
+    // Charge dynamics: k = 0 main channel, k = 1 drain-overlap monitor
+    rate = 0.0; rate_e = 0.0;
+    for (k = 0; k < 2; k = k + 1) begin
+      vx  = (k == 0) ? vtx : vtex;
+      vgx = (k == 0) ? vgc : vgce;
+      if (FORM == 1) begin
+        uw = GW*vgx - vx - VW0;
+        ue = -GE*vgx + vx - VE0;
+        ub = -GB*vgx - VB0;
+        sw = 0.5*(uw + sqrt(uw*uw + 0.01));
+        se = 0.5*(ue + sqrt(ue*ue + 0.01));
+        sb = 0.5*(ub + sqrt(ub*ub + 0.01));
+        r  = pow(10.0, LAW)*sw*sw*exp(-BW/sw)
+           - pow(10.0, LAE)*se*se*exp(-BE/se)
+           + pow(10.0, LAB)*sb*sb*exp(-BB/sb);
+      end else begin
+        fon = 1.0 / (1.0 + limexp(-(abs(vgx) - VON) / 0.2));
+        r   = fon * (  limexp(XBW*( XGW*vgx - vx - XVW0))
+                     - limexp(XBE*(-XGE*vgx + vx - XVE0))
+                     + limexp(XBB*(-XGB*vgx - XVB0)) );
+      end
+      if (k == 0) rate = r; else rate_e = r;
+    end
+
+    V(vt)  <+ idt(rate,   VT0);
+    V(vte) <+ idt(rate_e, VTE0);
+  end
+endmodule

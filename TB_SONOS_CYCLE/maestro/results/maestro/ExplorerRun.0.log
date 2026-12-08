@@ -1,0 +1,45 @@
+Starting Single Run, Sweeps and Corners...
+
+Current time: Mon Dec  7 17:28:43 2026 
+Best design point: 1
+Design specs: 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_0 - 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_1 - 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_2 - 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_3 - 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_4 - 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_5 - 
+	TB_SONOS_CYCLE	corner	VGW_SWEEP_6 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_0 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_1 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_2 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_3 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_4 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_5 - 
+	TB_SONOS_CYCLE	corner	TW_SWEEP_6 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_0 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_1 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_2 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_3 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_4 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_5 - 
+	TB_SONOS_CYCLE	corner	VGE_SWEEP_6 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_0 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_1 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_2 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_3 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_4 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_5 - 
+	TB_SONOS_CYCLE	corner	TE_SWEEP_6 - 
+	TB_SONOS_CYCLE	corner	Nominal - 
+Design parameters: 
+	VGW		
+	TW		
+	VGE		
+	TE		
+
+ExplorerRun.0
+Number of points completed: 1
+Number of simulation errors: 29
+ExplorerRun.0 completed. 
+Current time: Mon Dec  7 17:34:02 2026 

@@ -1,0 +1,17 @@
+Starting Single Run, Sweeps and Corners...
+
+Current time: Tue Dec  8 09:27:11 2026 
+Best design point: 1
+Design specs: 
+	WRITE_T	corner	Nominal - 
+	VT		3.08
+	VTread_init		-950m
+	VTread_write		3.08
+	VTread_erase		-952.8m
+Design parameters: 
+
+ExplorerRun.0
+Number of points completed: 11
+Number of simulation errors: 0
+ExplorerRun.0 completed. 
+Current time: Tue Dec  8 09:28:47 2026 
